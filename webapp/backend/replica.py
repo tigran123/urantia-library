@@ -92,6 +92,12 @@ ABSENT_ON_MIRROR = ("registration_requests", "password_reset_tokens",
 # The export's own tables, beside the replicated ones.
 EXPORT_EXTRAS = ("_meta", "_rekeys", "_covers", "_avatars")
 
+# What a mirror's catalog for other hosts holds: the books and where they lie,
+# and nothing of any reader. A host that copies the books from a mirror (a
+# family's storage, say) takes this file and never the live database: every
+# other table is in it, empty, so the library's code can open it as it is.
+CATALOG_TABLES = ("books", "book_locations", "book_recommendations")
+
 HASH_RE = re.compile(r"^[0-9a-f]{128}$")
 COVER_RE = re.compile(r"^[0-9a-f]{128}\.jpg$")
 AVATAR_RE = re.compile(r"^[0-9]+_[0-9a-f]{32}\.jpg$")
@@ -350,7 +356,9 @@ def compress(src: str, dest: str) -> int:
 #   the rows, in ONE transaction, and inside it, before its commit, the links
 #     and covers of books that are going;
 #   then the new links, the links no row names, the covers, the vault files no
-#     row names, and the directories a removal left empty.
+#     row names, and the directories a removal left empty;
+#   and last, after a run with nothing missing, the catalog for other hosts,
+#     if the books' tables have moved since it was made (below).
 #
 # A run that dies anywhere is finished by the next: every step compares what
 # is there with what should be, and none remembers what an earlier run did.
@@ -358,6 +366,8 @@ def compress(src: str, dest: str) -> int:
 FETCH_DIRNAME = ".replica"      # beside the vault: a rename into it stays on one file system
 LOCK_NAME = "replica.lock"
 META_LAST_OK = "replica_last_ok"
+CATALOG_NAME = "catalog.db"     # beside lib.db
+META_CATALOG_OF = "catalog_of"  # in the catalog: what it was made of
 # Top-level names of /Books that are not the library (config._TOPDIR_SKIPLIST;
 # tests/test_replica_apply.py holds the two equal).
 SKIP_TOPLEVEL = frozenset({".claude", ".antigravitycli", ".vscode", ".data",
@@ -396,6 +406,7 @@ class Mirror:
         self.avatars = os.path.join(self.data, "avatars")
         self.db = os.path.join(self.data, "db", "lib.db")
         self.fetch = os.path.join(self.data, FETCH_DIRNAME)
+        self.catalog = os.path.join(self.data, "db", CATALOG_NAME)
 
     def connect(self):
         # uri=True so that an export can be attached by a read-only address.
@@ -815,6 +826,7 @@ def run(source, mirror: Mirror, *, apply: bool, max_delete: int = 200,
 
         if not apply or not work:
             if apply:
+                report["catalog"] = _keep_catalog(conn, mirror, warn)
                 _note_ok(conn)
             return report
 
@@ -917,6 +929,7 @@ def run(source, mirror: Mirror, *, apply: bool, max_delete: int = 200,
         if failed:
             report["failed"] = failed
         else:
+            report["catalog"] = _keep_catalog(conn, mirror, warn)
             _note_ok(conn)
         return report
     finally:
@@ -956,6 +969,117 @@ def last_ok(conn):
     return row[0] if row else None
 
 
+# --- the catalog a mirror keeps for other hosts -------------------------------
+#
+# Another host of the family's copies the books from the mirror, and with them
+# a catalog of what they are. It must not have the readers: the accounts, what
+# they did, the sessions and addresses. So the job, which alone holds the live
+# database here, writes `catalog.db` beside it: a fresh file, never a copy with
+# rows deleted (their bytes would stay in its free pages), made again when the
+# books' tables have moved since, and renamed into place whole.
+
+def catalog_stamp(conn, schema: str = "main") -> dict:
+    """What a catalog of this database would be made of: the schema version
+    and the digests of the catalog's tables. The caller holds a read
+    transaction over the call for one consistent answer."""
+    return {"schema_version": schema_version(conn, schema),
+            "tables": {t: table_digest(conn, t, schema) for t in CATALOG_TABLES}}
+
+
+def catalog_stamp_of(path: str):
+    """The stamp a catalog file was made with, or None if it is missing,
+    unreadable or carries none."""
+    if not os.path.exists(path):
+        return None
+    try:
+        cat = sqlite3.connect(f"file:{urllib.parse.quote(path)}?mode=ro", uri=True)
+        try:
+            row = cat.execute("SELECT value FROM app_meta WHERE key = ?",
+                              (META_CATALOG_OF,)).fetchone()
+        finally:
+            cat.close()
+        return json.loads(row[0]) if row else None
+    except (sqlite3.Error, ValueError):
+        return None
+
+
+def build_catalog(conn, dest: str) -> dict:
+    """Write to `dest`, a file that does not exist yet, the catalog of the
+    database `conn` holds: every table and index of its schema, empty, and in
+    them the rows of CATALOG_TABLES, an account named by none of them, and in
+    `app_meta` the schema version and the stamp. Returns the stamp.
+
+    The schema is the live database's own, read from sqlite_master, so the
+    file is what the library's code expects of its version. A view, a trigger
+    or a virtual table refuses: the schema has none, and copying one is a
+    thing to think about first."""
+    if os.path.lexists(dest):
+        raise FileExistsError(dest)
+    entries = conn.execute(
+        "SELECT type, name, sql FROM main.sqlite_master"
+        " WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"
+        " ORDER BY rowid").fetchall()
+    odd = [name for kind, name, sql in entries
+           if kind not in ("table", "index") or sql.lstrip().upper().startswith("CREATE VIRTUAL")]
+    if odd:
+        raise RuntimeError("the schema has what a catalog does not copy: " + ", ".join(odd))
+    out = sqlite3.connect(dest)
+    try:
+        for kind in ("table", "index"):
+            for k, _name, sql in entries:
+                if k == kind:
+                    out.execute(sql)
+        out.commit()
+    finally:
+        out.close()
+    conn.execute("ATTACH DATABASE ? AS cat", (dest,))
+    try:
+        conn.execute("BEGIN")
+        try:
+            stamp = catalog_stamp(conn)
+            for table in CATALOG_TABLES:
+                cols = replicated_columns(conn, table)
+                if table == "book_recommendations":
+                    cols = [c for c in cols if c != "recommended_by"]
+                names = ", ".join(_q(c) for c in cols)
+                conn.execute(f"INSERT INTO cat.{_q(table)} ({names})"
+                             f" SELECT {names} FROM main.{_q(table)}")
+            conn.executemany("INSERT INTO cat.app_meta(key, value) VALUES (?, ?)", (
+                ("schema_version", str(stamp["schema_version"])),
+                (META_CATALOG_OF, json.dumps(stamp, sort_keys=True))))
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+    finally:
+        conn.execute("DETACH DATABASE cat")
+    return stamp
+
+
+def _keep_catalog(conn, mirror: Mirror, warn) -> str:
+    """Make the catalog again if the books' tables have moved since it was
+    made, or it is not there. "made", "kept", or "failed" (said, and the old
+    catalog left as it was)."""
+    tmp = mirror.catalog + ".tmp"
+    try:
+        conn.execute("BEGIN")
+        try:
+            now = catalog_stamp(conn)
+        finally:
+            conn.execute("ROLLBACK")
+        if catalog_stamp_of(mirror.catalog) == json.loads(json.dumps(now)):
+            return "kept"
+        _unlink_quiet(tmp)
+        build_catalog(conn, tmp)
+        os.chmod(tmp, 0o640)
+        os.replace(tmp, mirror.catalog)
+        return "made"
+    except Exception as e:  # noqa: BLE001 - the mirror itself is in step; say so and go on
+        _unlink_quiet(tmp)
+        warn(f"the catalog for other hosts was not made: {e}")
+        return "failed"
+
+
 # --- the command -------------------------------------------------------------
 
 def _read_env_file(f) -> None:
@@ -973,8 +1097,9 @@ def _read_env_file(f) -> None:
 
 
 def _summary(report: dict, applied: bool) -> str:
+    made = "; the catalog for other hosts made" if report.get("catalog") == "made" else ""
     if not report["changed"]:
-        return "nothing changed"
+        return "nothing changed" + made
     keys = ("books to add", "books going", "vault files to fetch", "vault files to remove",
             "links to make", "links to remove", "covers to fetch", "covers to remove",
             "avatars to fetch", "avatars to remove", "accounts to add", "accounts going",
@@ -982,7 +1107,7 @@ def _summary(report: dict, applied: bool) -> str:
     parts = [f"{report[k]} {k}" for k in keys if report[k]]
     if report["tables"]:
         parts.append("rows of " + ", ".join(report["tables"]))
-    return ("applied: " if applied else "a run would change: ") + "; ".join(parts)
+    return ("applied: " if applied else "a run would change: ") + "; ".join(parts) + made
 
 
 def main(argv=None) -> int:
@@ -1031,6 +1156,8 @@ def main(argv=None) -> int:
                 print(f"replica:   {what}: {x}")
     if report.get("failed"):
         print(f"replica: {len(report['failed'])} vault files are still to come")
+        return 1
+    if report.get("catalog") == "failed":
         return 1
     return 0
 

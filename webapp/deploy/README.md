@@ -126,6 +126,8 @@ On the main library that is all: no unit, no root, no nginx change. On the mirro
 
 What the job does not touch is the mirror's own: its sessions, its usage records, its audit log, each reader's last-seen time, each book's last integrity check. What a mirror does not have at all (requests waiting for approval, reset tokens, messages to the admins) it empties at its first run.
 
+**The catalog for other hosts.** After every good run the job keeps `/Books/.data/db/catalog.db` beside the database, for a host of the family's that copies the books from the mirror (LibNodes' pull, which takes it as that host's `lib.db`): the library's whole schema with only `books`, `book_locations` and `book_recommendations` filled (who recommended a book left out), and every other table empty, so no account, session, address or anything a reader did is in it. It is a fresh file, never the database with rows deleted (their bytes would stay in its free pages), made again only when those three tables or the schema have moved, under a temporary name and renamed into place, 0640 `ulib`: the deploying user, in `ulib`'s group, reads it, and nothing else of the database. 25.7 MB and 0.44 s for the main library of 2026-11-30. `replica: … the catalog for other hosts made` in the journal when it was; a catalog that cannot be made is said with a WARNING, the old one is kept, and the run exits 1.
+
 **Setting a mirror up**, after the root steps above. No root, as the deploying user: put `REPLICA_SECRET` and `MIRROR_OF` in the mirror's `secrets.env` (and `REPLICA_SECRET` in the main library's, restarting it), then see what a first run would change, changing nothing:
 
 ```

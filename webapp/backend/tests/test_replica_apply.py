@@ -639,6 +639,147 @@ def test_no_link_or_cover_is_there_without_its_books_row(pair, monkeypatch):
     assert_mirrors(mirror, main)
 
 
+# --- the catalog the mirror keeps for other hosts ---------------------------
+
+def _catalog(host):
+    return sqlite3.connect(f"file:{host.mirror.catalog}?mode=ro", uri=True)
+
+
+def _schema(conn):
+    return sorted(conn.execute(
+        "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite%'"
+        " AND type IN ('table', 'index')").fetchall())
+
+
+def test_the_catalogs_tables_are_replicated_ones():
+    assert set(replica.CATALOG_TABLES) <= set(replica.REPLICATED)
+
+
+def test_a_mirror_keeps_a_catalog_of_the_books_and_of_no_reader(pair):
+    main, mirror = pair["main"], pair["mirror"]
+    main.add_user(3, "zelda.unique@example.com", password="$argon2id$zelda-secret-hash",
+                  avatar=b"zelda's face", name="Zelda Uniquename")
+    main.sql("INSERT INTO book_comments(id, user_id, hash_id, body, created_at, updated_at)"
+             " VALUES (3, 3, ?, 'zelda-said-this', 'x', 'x')", pair["a"])
+    main.sql("INSERT INTO book_recommendations VALUES (?, 3, '2026-01-03T00:00:00Z')", pair["c"])
+    mirror.sql("INSERT INTO usage_events(ts, ip, kind, user_agent) VALUES"
+               " ('x', '203.0.113.77', 'page', 'ylva-agent')")
+    _session(mirror, "ylva-session-jti", 1)
+    report = sync(pair["source"], mirror)
+    assert report["catalog"] == "made"
+
+    path = Path(mirror.mirror.catalog)
+    assert path.name == "catalog.db" and path.parent == mirror.root / ".data" / "db"
+    assert path.stat().st_mode & 0o777 == 0o640
+    assert not Path(str(path) + ".tmp").exists()
+    cat, live = _catalog(mirror), mirror.db()
+    assert cat.execute("PRAGMA quick_check").fetchone() == ("ok",)
+    assert cat.execute("PRAGMA journal_mode").fetchone() == ("delete",), "one file, whole"
+    assert _schema(cat) == _schema(live), "the library's code can open it as it is"
+
+    for table in ("books", "book_locations"):
+        assert replica.table_digest(cat, table) == replica.table_digest(live, table)
+    assert sorted(cat.execute("SELECT * FROM book_recommendations")) == sorted(
+        (h, None, at) for h, _by, at in live.execute("SELECT * FROM book_recommendations")), \
+        "who recommended a book is an account"
+    tables = {r[0] for r in cat.execute("SELECT name FROM sqlite_master WHERE type = 'table'"
+                                        " AND name NOT LIKE 'sqlite%'")}
+    for table in tables - set(replica.CATALOG_TABLES) - {"app_meta"}:
+        assert cat.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone() == (0,), table
+    assert dict(cat.execute("SELECT key, value FROM app_meta")).keys() == {
+        "schema_version", replica.META_CATALOG_OF}
+    assert replica.schema_version(cat) == replica.schema_version(live)
+
+    data = path.read_bytes()
+    for secret in (b"zelda.unique@example.com", b"zelda-secret-hash", b"Zelda Uniquename",
+                   b"zelda-said-this", b"ylva-agent", b"ylva-session-jti",
+                   b"203.0.113.77", b"ann@example.com", b"bob@example.com"):
+        assert secret not in data, secret
+
+
+def test_the_catalog_is_made_again_when_the_books_move_and_only_then(pair):
+    main, mirror, source = pair["main"], pair["mirror"], pair["source"]
+    path = Path(mirror.mirror.catalog)
+    first = path.stat().st_ino
+
+    main.sql("UPDATE reading_progress SET location = '9'")
+    main.add_user(4, "dan@example.com")
+    report = sync(source, mirror)
+    assert report["changed"] and report["catalog"] == "kept"
+    assert sync(source, mirror)["catalog"] == "kept"
+    assert path.stat().st_ino == first
+
+    changes = (
+        lambda: main.add_book(b"book D", "Law/d.pdf"),
+        lambda: main.sql("UPDATE books SET title = 'Another' WHERE id = ?", pair["b"]),
+        lambda: main.link("Science/again/c.djvu", pair["c"]),
+        lambda: main.sql("DELETE FROM book_recommendations"),
+    )
+    for change in changes:
+        before = path.stat().st_ino
+        change()
+        assert sync(source, mirror)["catalog"] == "made"
+        assert path.stat().st_ino != before
+        cat = _catalog(mirror)
+        for table in ("books", "book_locations"):
+            assert replica.table_digest(cat, table) == replica.table_digest(main.db(), table)
+
+    for host in (main, mirror):
+        host.sql("UPDATE app_meta SET value = '17' WHERE key = 'schema_version'")
+    assert sync(source, mirror)["catalog"] == "made"
+    assert replica.schema_version(_catalog(mirror)) == 17
+
+    path.write_bytes(b"not a database")
+    assert sync(source, mirror)["catalog"] == "made"
+    assert _catalog(mirror).execute("PRAGMA quick_check").fetchone() == ("ok",)
+    path.unlink()
+    assert sync(source, mirror)["catalog"] == "made" and path.exists()
+
+
+def test_a_run_that_is_refused_or_misses_a_file_leaves_the_catalog_as_it_was(pair):
+    main, mirror, source = pair["main"], pair["mirror"], pair["source"]
+    path = Path(mirror.mirror.catalog)
+    before = path.read_bytes()
+    d = main.add_book(b"book D", "Law/d.pdf")
+    source.fail.add(d)
+    report = sync(source, mirror)
+    assert report["failed"] == [d] and "catalog" not in report
+    assert path.read_bytes() == before
+
+    main.sql("UPDATE app_meta SET value = '17' WHERE key = 'schema_version'")
+    with pytest.raises(replica.Refused):
+        sync(source, mirror)
+    assert path.read_bytes() == before
+
+
+def test_a_catalog_that_cannot_be_made_is_said_and_the_old_one_kept(pair, monkeypatch):
+    main, mirror, source = pair["main"], pair["mirror"], pair["source"]
+    path = Path(mirror.mirror.catalog)
+    before = path.read_bytes()
+
+    def broken(conn, dest):
+        Path(dest).write_bytes(b"half")
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(replica, "build_catalog", broken)
+    main.add_book(b"book D", "Law/d.pdf")
+    report = sync(source, mirror)
+    assert report["catalog"] == "failed"
+    assert any("catalog" in w and "No space" in w for w in report["warnings"])
+    assert path.read_bytes() == before and not Path(str(path) + ".tmp").exists()
+    assert "catalog" not in replica._summary(report, True)
+    assert replica.last_ok(mirror.db()) is not None, "the mirror itself is in step"
+
+
+def test_a_schema_with_what_a_catalog_does_not_copy_is_refused(tmp_path):
+    host = Host(tmp_path / "h")
+    host.sql("CREATE TRIGGER t AFTER INSERT ON books BEGIN SELECT 1; END")
+    with pytest.raises(RuntimeError, match="does not copy: t"):
+        replica.build_catalog(host.db(), str(tmp_path / "c.db"))
+    with pytest.raises(FileExistsError):
+        replica.build_catalog(host.db(), str(host.mirror.db))
+
+
 # --- the settings and the wire -----------------------------------------------
 
 def test_the_names_the_job_never_enters_are_the_apps():
