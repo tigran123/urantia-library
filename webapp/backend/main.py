@@ -4,10 +4,12 @@
 # (config/state/cas/deps/serialize/paths/background) and the routers/ package;
 # see the re-export block below for the main.<symbol> backward-compat surface.
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 import os
+import re
 import asyncio
 import logging
 import threading  # noqa: F401 — kept so tests can monkeypatch main.threading.Thread (and main.os)
@@ -41,7 +43,7 @@ from config import (
     _STAGING_TTL_S, _MAX_UPLOAD_BYTES, _MAX_COVER_BYTES, _AVATAR_MAX_BYTES,
     _ACCEPTED_BOOK_EXTS, _AUDIO_EXTS, _VIDEO_EXTS, _MULTI_SUFFIXES, _IMAGE_EXTS,
     _detect_format, _effective_suffix, _text_inner_ext, _USAGE_KINDS_ALL,
-    _escape_like, CODE_EXTENSIONS, MIN_PASSWORD_LENGTH,
+    _escape_like, CODE_EXTENSIONS, MIN_PASSWORD_LENGTH, mirror_of,
 )
 from state import (
     _last_seen, _last_seen_lock, _active_sessions, _active_sessions_lock,
@@ -89,7 +91,10 @@ async def _lifespan(_app: FastAPI):
     steps set up is either retried on the next restart or already covered
     by a lazy fallback inside the request path."""
     try:
-        os.makedirs(RECOMMENDED_DIR, exist_ok=True)
+        # Not on a mirror: its tree is read-only to the service, and the job
+        # that refreshes it (replica.py) makes the directory.
+        if not mirror_of():
+            os.makedirs(RECOMMENDED_DIR, exist_ok=True)
     except OSError:
         # Logged but not fatal — `_create_recommendation` has its own lazy
         # `os.makedirs(..., exist_ok=True)`, so the next recommend action will
@@ -153,6 +158,50 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# ---------------------------------------------------------------------------
+# A mirror (MIRROR_OF set) changes nothing of the main library's. Its database
+# is the main library's, applied by replica.py every few minutes: anything
+# written here to a table that comes from there would be lost at the next
+# refresh, or would collide with the row that arrives. So every request that is
+# not a read is refused, but for those that touch only what is this host's own.
+# Registered here, inside the logging middleware below, so a refusal is logged.
+# ---------------------------------------------------------------------------
+_MIRROR_ALLOWS = tuple((m, re.compile(p)) for m, p in (
+    ("POST", r"/api/login"),
+    ("POST", r"/api/logout"),
+    # Every viewer sends it at each page turn. Answered as for a guest,
+    # accepted and not kept (routers/progress.py), so that no page complains.
+    ("POST", r"/api/progress"),
+    ("POST", r"/api/playlists/[^/]+/share-link-copied"),   # this host's usage record
+    ("DELETE", r"/api/me/activity"),                        # a reader's own usage here
+    ("DELETE", r"/api/admin/sessions/[^/]+"),               # a session of this host's
+    ("PUT", r"/api/admin/usage/settings"),                  # what this host records
+    ("POST", r"/api/admin/integrity/.+"),                   # this host's own check
+    ("DELETE", r"/api/admin/integrity/.+"),
+))
+# Two links mailed by the main library that write though they are GETs.
+_MIRROR_REFUSES_GET = ("/api/admin/approve", "/api/admin/reject")
+MIRROR_REFUSAL_CODE = "mirror_read_only"
+
+
+@app.middleware("http")
+async def mirror_read_only(request: Request, call_next):
+    main_site = mirror_of()
+    if main_site:
+        method, path = request.method, request.url.path
+        if method in ("GET", "HEAD", "OPTIONS"):
+            refused = path in _MIRROR_REFUSES_GET
+        else:
+            refused = not any(method == m and rx.fullmatch(path) for m, rx in _MIRROR_ALLOWS)
+        if refused:
+            return JSONResponse(status_code=403, content={
+                "detail": "This is a mirror of the library: changes are made on the main site.",
+                "code": MIRROR_REFUSAL_CODE,
+                "main": main_site,
+            })
+    return await call_next(request)
+
 
 @app.middleware("http")
 async def custom_logging_middleware(request: Request, call_next):
@@ -240,6 +289,7 @@ from routers import admin_uploads
 from routers import auth
 from routers import browse
 from routers import content
+from routers import replica as replica_routes
 # A test reads main._FEEDBACK_DIGEST_META_KEY; keep it resolvable from main.
 from routers.feedback import _FEEDBACK_DIGEST_META_KEY
 # admin_integrity reaches `main._expand_dirs_to_hash_ids` via a call-time shim;
@@ -271,6 +321,7 @@ app.include_router(admin_uploads.router)
 app.include_router(auth.router)
 app.include_router(browse.router)
 app.include_router(content.router)
+app.include_router(replica_routes.router)
 
 
 # Frontend static files will be mounted here later

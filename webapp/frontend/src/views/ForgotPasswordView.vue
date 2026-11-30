@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { mirrorOf } from '../mirror'
+import MirrorOnly from '../components/MirrorOnly.vue'
 import api from '../api'
 
 const { t, locale } = useI18n({ useScope: 'global' })
@@ -34,7 +36,8 @@ const handleSubmit = async () => {
 </script>
 
 <template>
-  <div :key="locale" class="max-w-md mx-auto mt-10 bg-white dark:bg-gray-800 p-8 border border-gray-200 dark:border-gray-700 rounded-lg shadow-sm">
+  <MirrorOnly v-if="mirrorOf" />
+  <div v-else :key="locale" class="max-w-md mx-auto mt-10 bg-white dark:bg-gray-800 p-8 border border-gray-200 dark:border-gray-700 rounded-lg shadow-sm">
     <h2 class="text-2xl font-bold mb-2 text-center text-gray-900 dark:text-white">{{ t('auth.forgotPasswordTitle') }}</h2>
     <p class="text-sm text-center text-gray-600 dark:text-gray-400 mb-6">{{ t('auth.forgotPasswordSubtitle') }}</p>
 

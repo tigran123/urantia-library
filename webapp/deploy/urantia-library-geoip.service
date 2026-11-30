@@ -1,0 +1,53 @@
+# The monthly refresh of the GeoLite2 database, as `ulib`: install as root:root
+# 0644 at /etc/systemd/system/urantia-library-geoip.service, with
+# webapp/urantia-library-geoip.timer, which is the same for every host.
+# The sandbox is urantia-library.service's, with the one directory the
+# download lands in to write in, and the network to fetch it by.
+
+[Unit]
+Description=Urantia Library — refresh MaxMind GeoLite2 database
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ulib
+Group=ulib
+WorkingDirectory=/Books
+# MAXMIND_ACCOUNT_ID and MAXMIND_LICENSE_KEY. Read by systemd, not by the job.
+EnvironmentFile=/Books/urantia-library/webapp/secrets.env
+ExecStart=/Books/urantia-library/webapp/backend/scripts/update_geoip.sh
+
+IPAddressDeny=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16 224.0.0.0/4
+IPAddressDeny=fc00::/7 fe80::/10 ff00::/8
+SocketBindDeny=any
+
+NoNewPrivileges=yes
+UMask=0027
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=tmpfs
+RootDirectory=/home/ulib/root
+MountAPIVFS=yes
+BindReadOnlyPaths=/usr /usr/bin:/bin /usr/sbin:/sbin /usr/lib:/lib /usr/lib64:/lib64 /etc -/run/systemd/resolve
+TemporaryFileSystem=/usr/local:ro
+BindReadOnlyPaths=/Books
+BindPaths=/Books/.data/geoip
+ReadWritePaths=/Books/.data/geoip
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+SystemCallArchitectures=native

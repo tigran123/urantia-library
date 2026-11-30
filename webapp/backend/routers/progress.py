@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 import models
 import schemas
 from database import get_db
+from config import mirror_of
 from deps import get_optional_user, _clearance_of, _is_admin
 from paths import _book_clearance
 
@@ -32,7 +33,10 @@ async def update_progress(prog: schemas.ReadingProgressCreate, current_user: mod
     pct = prog.percent
     if pct is not None:
         pct = max(0.0, min(1.0, float(pct)))
-    if current_user is None:  # guest — accept silently, nothing is persisted
+    # A guest, or any reader on a mirror: accepted, and nothing is kept. On a
+    # mirror the table is the main library's, applied by replica.py; a place
+    # written here would be gone at the next refresh.
+    if current_user is None or mirror_of():
         return {"id": 0, "user_id": 0, "hash_id": prog.hash_id, "location": prog.location, "percent": pct}
     # reading_progress.hash_id has an enforced FK to books.id, and _book_clearance
     # treats an unknown hash as public — so without this check an unknown hash

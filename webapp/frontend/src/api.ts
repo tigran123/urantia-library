@@ -1,5 +1,6 @@
 import axios from 'axios'
 import router from './router'
+import { MIRROR_REFUSAL_CODE, noteMirrorRefusal } from './mirror'
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || '/api',
@@ -9,6 +10,12 @@ const api = axios.create({
 api.interceptors.response.use(
   (response) => response,
   (error) => {
+    // On a mirror of the library every change is refused with this code (the
+    // backend's mirror_read_only middleware). One place notes it, so no view
+    // needs to know: App.vue shows the notice.
+    if (error.response?.status === 403 && error.response.data?.code === MIRROR_REFUSAL_CODE) {
+      noteMirrorRefusal(error.response.data.main)
+    }
     if (error.response && error.response.status === 401) {
       // Public routes that don't require an active session
       const publicRoutes = ['login', 'register', 'set-password', 'forgot-password', 'reset-password']
@@ -167,6 +174,10 @@ export interface LibraryStats {
   total_users?: number
   online_users?: number
   online_sessions?: number
+  // The main library's address when this host is a mirror of it, else null;
+  // and, on a mirror, when it was last refreshed (ISO-8601 UTC) or null.
+  mirror_of?: string | null
+  mirror_refreshed_at?: string | null
 }
 
 export const getLibraryStats = () =>

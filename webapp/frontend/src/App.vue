@@ -14,8 +14,9 @@ import NowPlayingBar from './components/album/NowPlayingBar.vue'
 import { usePlayer } from './composables/usePlayer'
 import type { CurrentUser } from './api'
 import { currentUser, refreshCurrentUser } from './auth'
+import { mirrorOf, mirrorRefreshedAt, mirrorRefusals, mainSiteName } from './mirror'
 
-const { t, n: nFmt } = useI18n({ useScope: 'global' })
+const { t, n: nFmt, locale } = useI18n({ useScope: 'global' })
 
 // App-level audio player — drives the persistent now-playing bar below. We read
 // the current track to reserve bottom space so the fixed bar never occludes page
@@ -227,6 +228,8 @@ const fetchStats = async () => {
   try {
     const r = await getLibraryStats()
     stats.value = r.data
+    mirrorOf.value = r.data.mirror_of ?? null
+    mirrorRefreshedAt.value = r.data.mirror_refreshed_at ?? null
   } catch {
     // Silent: footer just stays empty on transient errors.
   }
@@ -236,6 +239,21 @@ const fetchStats = async () => {
 // the backend reports, so the search set always matches the displayed count.
 const audioQuery = computed(() => (stats.value?.audio_exts ?? []).map(e => `ext:${e}`).join(' '))
 const videoQuery = computed(() => (stats.value?.video_exts ?? []).map(e => `ext:${e}`).join(' '))
+
+// On a mirror of the library a change is refused (api.ts notes it); the reader
+// is told once, for a few seconds, where changes are made.
+const mirrorRefusalShown = ref(false)
+let mirrorRefusalTimer: number | null = null
+watch(mirrorRefusals, () => {
+  mirrorRefusalShown.value = true
+  if (mirrorRefusalTimer !== null) window.clearTimeout(mirrorRefusalTimer)
+  mirrorRefusalTimer = window.setTimeout(() => { mirrorRefusalShown.value = false }, 8000)
+})
+const mirrorRefreshedText = computed(() => {
+  if (!mirrorRefreshedAt.value) return ''
+  const d = new Date(mirrorRefreshedAt.value)
+  return isNaN(d.getTime()) ? '' : d.toLocaleString(locale.value, { dateStyle: 'medium', timeStyle: 'short' })
+})
 
 // Lets admin panels (e.g. Sessions Refresh) drive a footer refresh so the
 // online-users / in-sessions count can't visibly disagree with the table.
@@ -597,6 +615,17 @@ const handleLogout = async () => {
       </div>
     </header>
 
+    <!-- On a mirror of the library: where the reader is, and where changes are made. -->
+    <div v-if="mirrorOf && !isAuthRoute" data-test="mirror-notice"
+         class="bg-amber-50 dark:bg-amber-900/30 border-b border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-100 text-sm px-4 sm:px-6 lg:px-8 py-2 text-center">
+      <i18n-t keypath="mirror.notice" tag="span">
+        <template #main>
+          <a :href="mirrorOf" class="underline font-medium">{{ mainSiteName() }}</a>
+        </template>
+      </i18n-t>
+      <span v-if="mirrorRefreshedText" class="ml-2 opacity-75 whitespace-nowrap">{{ t('mirror.refreshed', { when: mirrorRefreshedText }) }}</span>
+    </div>
+
     <!-- Main Content -->
     <main class="flex-1 w-full px-4 sm:px-6 lg:px-8 py-8">
       <router-view />
@@ -693,9 +722,18 @@ const handleLogout = async () => {
          out. Anonymous viewers don't see it; `currentUser` is null for them. -->
     <LegalReacceptanceModal
       v-if="needsLegalReacceptance"
+      :mirror-of="mirrorOf"
       @accepted="onLegalAccepted"
+      @recheck="fetchCurrentUser"
       @signout="handleLogout"
     />
+
+    <!-- A change tried on a mirror of the library, and refused. -->
+    <div v-if="mirrorRefusalShown && mirrorOf" data-test="mirror-refusal" role="status"
+         class="fixed left-1/2 -translate-x-1/2 bottom-28 z-50 max-w-md w-[calc(100%-2rem)] rounded-lg shadow-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-gray-800 text-amber-900 dark:text-amber-100 text-sm px-4 py-3 text-center">
+      {{ t('mirror.refused') }}
+      <a :href="mirrorOf" class="underline font-medium">{{ mainSiteName() }}</a>
+    </div>
 
     <!-- Persistent audio player — mounted above the router view so playback
          continues while the user browses other directories. Hidden on auth chrome

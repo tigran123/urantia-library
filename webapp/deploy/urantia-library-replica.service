@@ -1,0 +1,68 @@
+# The mirror's refresh from the main library, as `ulib`: install as root:root
+# 0644 at /etc/systemd/system/urantia-library-replica.service, with
+# urantia-library-replica.timer beside it. Only on a host that is a mirror
+# (MIRROR_OF and REPLICA_SECRET in secrets.env; README.md, The mirror's
+# refresh).
+#
+# The sandbox is urantia-library.service's, with one difference: this job is
+# the one process that writes the library, so /Books is bound whole and
+# writable, as ONE mount. A vault file is fetched into /Books/.data/.replica and
+# renamed into the vault, and a rename does not cross a mount, though both be
+# one file system. The public web process is another unit and still sees /Books
+# read-only; this one listens on nothing and talks to the main library alone.
+
+[Unit]
+Description=Urantia Library — refresh this mirror from the main library
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ulib
+Group=ulib
+WorkingDirectory=/Books/urantia-library/webapp/backend
+Environment=PYTHONUNBUFFERED=1
+# MIRROR_OF and REPLICA_SECRET. Read by systemd, not by the job.
+EnvironmentFile=/Books/urantia-library/webapp/secrets.env
+ExecStart=/Books/urantia-library/webapp/backend/.venv/bin/python replica.py sync
+# A oneshot has no time limit of its own. An ordinary run is seconds; a run
+# that brings many large books may be long, and one that hangs must end.
+TimeoutStartSec=3h
+# It gives way to the readers it works beside.
+Nice=10
+IOSchedulingClass=idle
+
+IPAddressDeny=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16 224.0.0.0/4
+IPAddressDeny=fc00::/7 fe80::/10 ff00::/8
+SocketBindDeny=any
+
+NoNewPrivileges=yes
+UMask=0022
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=tmpfs
+RootDirectory=/home/ulib/root
+MountAPIVFS=yes
+BindReadOnlyPaths=/usr /usr/bin:/bin /usr/sbin:/sbin /usr/lib:/lib /usr/lib64:/lib64 /etc -/run/systemd/resolve
+TemporaryFileSystem=/usr/local:ro
+BindPaths=/Books
+# The code and its settings stay as the deploying user left them.
+BindReadOnlyPaths=/Books/urantia-library
+ReadWritePaths=/Books
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+SystemCallArchitectures=native

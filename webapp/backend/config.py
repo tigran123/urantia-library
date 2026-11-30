@@ -33,6 +33,21 @@ RECOMMENDED_DIR = os.path.join(BOOKS_DIR, RECOMMENDED_SUBDIR)
 # effect) and to `_create_recommendation` (lazy first-use fallback).
 _TOPDIR_SKIPLIST = {".claude", ".antigravitycli", ".vscode", ".data", "CLAUDE.md", "GEMINI.md", "urantia-library"}
 
+def mirror_of() -> str:
+    """The main library's address where this host is a mirror of it
+    (MIRROR_OF=https://… in secrets.env), else ''. A mirror writes nothing of
+    the main library's, sends no mail, and is refreshed by replica.py. Read
+    when it is needed and not at import, so that a test sets it for itself."""
+    return os.environ.get("MIRROR_OF", "").strip().rstrip("/")
+
+
+def replica_secret() -> str:
+    """The secret a mirror shows the main library (REPLICA_SECRET), or '' where
+    none is set or the one set is too short to be one."""
+    secret = os.environ.get("REPLICA_SECRET", "").strip()
+    return secret if len(secret) >= 32 else ""
+
+
 def _is_recommended_path(rel: str) -> bool:
     """True if `rel` (a BOOKS_DIR-relative POSIX path) is the Recommended
     pseudo-directory or anything beneath it."""

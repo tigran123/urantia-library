@@ -26,8 +26,7 @@ DEST="$GEOIP_DIR/GeoLite2-City.mmdb"
 mkdir -p "$GEOIP_DIR"
 
 tmp_tarball="$(mktemp --suffix=.tar.gz)"
-tmp_extract="$(mktemp -d)"
-trap 'rm -rf "$tmp_tarball" "$tmp_extract"' EXIT
+trap 'rm -f "$tmp_tarball" "${DEST}.new"' EXIT
 
 url="https://download.maxmind.com/app/geoip_download?edition_id=GeoLite2-City&license_key=${MAXMIND_LICENSE_KEY}&suffix=tar.gz"
 
@@ -35,17 +34,20 @@ echo "update_geoip: downloading GeoLite2-City.tar.gz ..."
 curl -fsSL -o "$tmp_tarball" "$url"
 
 echo "update_geoip: extracting ..."
-tar -xzf "$tmp_tarball" -C "$tmp_extract"
-
-# Tarball contains GeoLite2-City_YYYYMMDD/GeoLite2-City.mmdb — find it.
-src_mmdb="$(find "$tmp_extract" -type f -name 'GeoLite2-City.mmdb' | head -n1)"
-if [[ -z "$src_mmdb" ]]; then
+# Tarball contains GeoLite2-City_YYYYMMDD/GeoLite2-City.mmdb among a few text
+# files. That one member is written to standard output, and so into its place
+# by the shell: tar creates no file itself. It must not, under
+# deploy/urantia-library-geoip.service: Ubuntu's tar 1.35 opens the directory
+# it extracts into with openat2(), and a unit's RestrictSUIDSGID=yes answers
+# that call "Function not implemented", which this tar takes for final
+# ("Cannot open: Function not implemented", van, 2026-11-30).
+tar -xzOf "$tmp_tarball" --wildcards '*/GeoLite2-City.mmdb' > "${DEST}.new"
+if [[ ! -s "${DEST}.new" ]]; then
     echo "update_geoip: GeoLite2-City.mmdb not found in tarball" >&2
     exit 1
 fi
 
 # Atomic rename so a half-written file never replaces a working one.
-mv -f "$src_mmdb" "${DEST}.new"
 mv -f "${DEST}.new" "$DEST"
 
 echo "update_geoip: wrote $DEST"

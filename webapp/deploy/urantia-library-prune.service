@@ -1,0 +1,47 @@
+# The daily prune of usage_events, as `ulib`: install as root:root 0644 at
+# /etc/systemd/system/urantia-library-prune.service, with
+# webapp/urantia-library-prune.timer, which is the same for every host.
+# The sandbox is urantia-library.service's, with the database's directory
+# alone to write in, and no network.
+
+[Unit]
+Description=Urantia Library — prune usage_events older than 24 months
+
+[Service]
+Type=oneshot
+User=ulib
+Group=ulib
+WorkingDirectory=/Books
+ExecStart=/Books/urantia-library/webapp/backend/scripts/prune_usage_events.sh
+
+PrivateNetwork=yes
+
+NoNewPrivileges=yes
+UMask=0027
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=tmpfs
+RootDirectory=/home/ulib/root
+MountAPIVFS=yes
+BindReadOnlyPaths=/usr /usr/bin:/bin /usr/sbin:/sbin /usr/lib:/lib /usr/lib64:/lib64 /etc
+TemporaryFileSystem=/usr/local:ro
+BindReadOnlyPaths=/Books
+BindPaths=/Books/.data/db
+ReadWritePaths=/Books/.data/db
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+SystemCallArchitectures=native

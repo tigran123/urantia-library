@@ -2,6 +2,8 @@
 import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { mirrorOf } from '../mirror'
+import MirrorOnly from '../components/MirrorOnly.vue'
 import { EyeIcon, EyeSlashIcon } from '@heroicons/vue/24/outline'
 import api from '../api'
 
@@ -61,7 +63,8 @@ const handleSetPassword = async () => {
 </script>
 
 <template>
-  <div :key="locale" class="max-w-md mx-auto mt-10 bg-white dark:bg-gray-800 p-8 border border-gray-200 dark:border-gray-700 rounded-lg shadow-sm">
+  <MirrorOnly v-if="mirrorOf" />
+  <div v-else :key="locale" class="max-w-md mx-auto mt-10 bg-white dark:bg-gray-800 p-8 border border-gray-200 dark:border-gray-700 rounded-lg shadow-sm">
     <h2 class="text-2xl font-bold mb-6 text-center text-gray-900 dark:text-white">{{ t('auth.setPasswordTitle') }}</h2>
 
     <div v-if="errorMsg" class="mb-4 p-3 bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-800 rounded text-sm">

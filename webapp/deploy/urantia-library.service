@@ -1,0 +1,107 @@
+# The library as a user of its own, `ulib`. Install as root:root 0644 at
+# /etc/systemd/system/urantia-library.service: README.md here has the root
+# steps, which also make the user and the directories named below.
+#
+# This is a PUBLIC service. It is bound to loopback so nginx is the only door,
+# and it runs as `ulib`, which owns what the service writes and nothing else.
+# The code is the deploying user's: the service cannot change what it runs.
+#
+# webapp/urantia-library.service, one directory up, is the arrangement of
+# before, the service as the login user with the machine in view; a host runs
+# one or the other.
+
+[Unit]
+Description=Urantia Library
+After=network-online.target nginx.service
+Wants=network-online.target
+Requires=nginx.service
+
+[Service]
+Type=exec
+User=ulib
+Group=ulib
+
+WorkingDirectory=/Books
+Environment=PYTHONUNBUFFERED=1
+# Read by systemd, not by the service: the file may be closed to `ulib`.
+EnvironmentFile=/Books/urantia-library/webapp/secrets.env
+# start.sh finds backend/.venv and frontend/dist there and only starts uvicorn.
+# It cannot build either here, the tree being read-only to it and npm not in
+# its view: build.sh, beside this file, makes both, as the deploying user, and
+# keeps the interpreter the venv runs in the tree, in backend/.python.
+ExecStart=/Books/urantia-library/webapp/start.sh
+
+Restart=always
+RestartSec=5
+
+# What systemctl status then says of it, beside its memory and CPU: bytes read
+# and written, and bytes in and out over the network.
+IOAccounting=yes
+IPAccounting=yes
+
+# The network: it answers nginx on loopback and sends mail (SMTP_SERVER, a
+# public address); nothing of the private networks a host stands in, a home's
+# above all, is its business, so no packet goes to one or comes from one. And
+# it listens on its own port and no other.
+IPAddressDeny=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16 224.0.0.0/4
+IPAddressDeny=fc00::/7 fe80::/10 ff00::/8
+SocketBindAllow=tcp:8000
+SocketBindDeny=any
+
+# ---- the sandbox --------------------------------------------------------------
+#
+# The service's root is a bare directory of root's, /home/ulib/root, and what
+# it needs is put there by name: the system's programs and libraries, /etc,
+# the resolver's file, and /Books. A machine's
+# other disks, its homes and whatever else is mounted at its top are not
+# hidden one by one: they are not there.
+NoNewPrivileges=yes
+UMask=0027
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=tmpfs
+# systemd makes the mount points in the directory itself, as empty directories
+# (`ls /home/ulib/root` is the top of what the service sees), and mounts /proc,
+# /sys, a /dev of its own and an empty /run there.
+RootDirectory=/home/ulib/root
+MountAPIVFS=yes
+# The system: /usr and the four names that lead into it, /etc (the resolver's
+# and the certificates' configuration, the time zone, the list of users), and
+# the file /etc/resolv.conf is a link to.
+BindReadOnlyPaths=/usr /usr/bin:/bin /usr/sbin:/sbin /usr/lib:/lib /usr/lib64:/lib64 /etc -/run/systemd/resolve
+# But not /usr/local, which is whatever a machine's owner installed there.
+TemporaryFileSystem=/usr/local:ro
+# The library, READ-ONLY: the books, the vault, the covers and the code. This
+# host is a mirror: its books come from the main library by a copy, and
+# nothing is uploaded, moved, replaced or recommended here (each of those
+# answers 500 and changes nothing). And the four directories the service does
+# write, which are `ulib`'s: the database, the avatars, what readers attach to
+# a message, and an upload's staging.
+#
+# A host that takes uploads binds /Books whole and writable instead, as ONE
+# mount, with the tree `ulib`'s: a commit renames a file from staging into the
+# vault, which a bind of staging apart from the vault's refuses (EXDEV).
+BindReadOnlyPaths=/Books
+BindPaths=/Books/.data/db /Books/.data/avatars /Books/.data/feedback_attachments /Books/.data/staging
+ReadWritePaths=/Books/.data/db /Books/.data/avatars /Books/.data/feedback_attachments /Books/.data/staging
+# Of /proc, its own processes only.
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

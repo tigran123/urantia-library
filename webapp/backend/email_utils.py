@@ -17,11 +17,20 @@ SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "password")
 ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "admin@sigmaai.ai")
 APP_URL = os.environ.get("APP_URL", "https://ulib.sigmaai.au")
 
+
+def _is_mirror() -> bool:
+    """A mirror of the library (MIRROR_OF set; config.mirror_of) sends no mail:
+    its accounts are the main library's, and so is every notice to them. Read
+    here, at each send, and not from config, which this module does not import."""
+    return bool(os.environ.get("MIRROR_OF", "").strip())
+
 def _send_email(to_email: str, subject: str, html_content: str) -> tuple[bool, str | None]:
     """Send a single-part HTML email. Returns (ok, error): (True, None) when SMTP
     accepted the message, (False, "<exception text>") when the send raised. We
     still swallow the exception (never propagate to the request) — the return
     value is what lets callers record send success/failure in the audit log."""
+    if _is_mirror():
+        return False, "a mirror sends no mail"
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
     msg["From"] = SMTP_USER
@@ -282,6 +291,8 @@ def _digest_plain(briefs: list[dict]) -> str:
 
 def _send_email_multipart(to_email: str, subject: str, html_content: str, plain_content: str) -> None:
     """Like _send_email but with a text/plain alternative for deliverability."""
+    if _is_mirror():
+        return
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
     msg["From"] = SMTP_USER

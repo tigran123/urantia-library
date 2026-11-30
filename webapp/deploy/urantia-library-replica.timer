@@ -1,0 +1,16 @@
+# Every 20 minutes the mirror asks the main library whether anything changed
+# (Tigran, 2026-11-30: "a check every 20 minutes", to begin with). One request
+# when nothing has. Install as root:root 0644 beside its service, then
+#     sudo systemctl enable --now urantia-library-replica.timer
+
+[Unit]
+Description=Urantia Library — refresh this mirror every 20 minutes
+
+[Timer]
+OnCalendar=*:07/20
+OnBootSec=3min
+RandomizedDelaySec=60
+AccuracySec=30
+
+[Install]
+WantedBy=timers.target

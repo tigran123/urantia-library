@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 import models
 import schemas
 from database import get_db
-from config import _now_iso
+from config import _now_iso, mirror_of
 from deps import get_current_user, get_optional_user, _clearance_of, _is_admin
 from paths import (
     _safe_under_books, _accessible_locations_query, _book_clearance,
@@ -463,7 +463,10 @@ def _attach_progress(db: Session, user: models.User, items: list[dict]) -> None:
 
 @router.get("/api/playlists")
 async def list_playlists(current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
-    _get_or_create_bookshelf(db, current_user)
+    # Not on a mirror, whose playlists are the main library's: a Bookshelf made
+    # here would take an id that one made there will arrive with.
+    if not mirror_of():
+        _get_or_create_bookshelf(db, current_user)
     pls = db.query(models.Playlist).filter(models.Playlist.owner_id == current_user.id).all()
     ids = [p.id for p in pls]
     counts: dict[int, int] = {}

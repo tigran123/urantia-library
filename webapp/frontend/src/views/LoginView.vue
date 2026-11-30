@@ -4,6 +4,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { EyeIcon, EyeSlashIcon } from '@heroicons/vue/24/outline'
 import api from '../api'
 import { useI18n } from 'vue-i18n'
+import { mirrorOf, onMainSite, mainSiteName } from '../mirror'
 
 const { t } = useI18n({ useScope: 'global' })
 const email = ref('')
@@ -97,7 +98,9 @@ const handleLogin = async () => {
           </button>
         </div>
         <div class="mt-1 text-right">
-          <router-link :to="{ name: 'forgot-password' }" class="text-sm text-blue-600 dark:text-blue-400 hover:underline">{{ t('auth.forgotPasswordLink') }}</router-link>
+          <!-- On a mirror a password is reset on the main site. -->
+          <a v-if="mirrorOf" :href="onMainSite('/forgot-password')" class="text-sm text-blue-600 dark:text-blue-400 hover:underline">{{ t('auth.forgotPasswordLink') }}</a>
+          <router-link v-else :to="{ name: 'forgot-password' }" class="text-sm text-blue-600 dark:text-blue-400 hover:underline">{{ t('auth.forgotPasswordLink') }}</router-link>
         </div>
       </div>
 
@@ -112,8 +115,13 @@ const handleLogin = async () => {
 
     <div class="mt-6 text-center text-sm text-gray-600 dark:text-gray-400">
       {{ t('auth.noAccount') }}
-      <router-link :to="{ name: 'register' }" class="text-blue-600 dark:text-blue-400 hover:underline">{{ t('auth.requestAccessLink') }}</router-link>
+      <a v-if="mirrorOf" :href="onMainSite('/register')" class="text-blue-600 dark:text-blue-400 hover:underline">{{ t('auth.requestAccessLink') }}</a>
+      <router-link v-else :to="{ name: 'register' }" class="text-blue-600 dark:text-blue-400 hover:underline">{{ t('auth.requestAccessLink') }}</router-link>
     </div>
+
+    <p v-if="mirrorOf" data-test="mirror-login-note" class="mt-4 text-center text-xs text-amber-800 dark:text-amber-200">
+      {{ t('mirror.loginNote', { main: mainSiteName() }) }}
+    </p>
 
     <p class="mt-4 text-center text-xs text-gray-500 dark:text-gray-400">
       <i18n-t keypath="auth.loginLegalNote" tag="span">

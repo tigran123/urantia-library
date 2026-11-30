@@ -1,0 +1,26 @@
+# Install as root:root 0440 at /etc/sudoers.d/ulib:
+#
+#     visudo -cf webapp/deploy/ulib.sudoers
+#     install -m0440 -o root -g root webapp/deploy/ulib.sudoers /etc/sudoers.d/ulib
+#
+# Three verbs on one unit, each in the two ways it is written, and one more
+# on a mirror: to start its refresh from the main library now, without waiting
+# for the timer. Nothing else of root's: no daemon-reload, no nginx, no other
+# service.
+tigran ALL=(root) NOPASSWD: /usr/bin/systemctl restart urantia-library, \
+                            /usr/bin/systemctl start urantia-library, \
+                            /usr/bin/systemctl stop urantia-library, \
+                            /usr/bin/systemctl restart urantia-library.service, \
+                            /usr/bin/systemctl start urantia-library.service, \
+                            /usr/bin/systemctl stop urantia-library.service, \
+                            /usr/bin/systemctl start urantia-library-replica, \
+                            /usr/bin/systemctl start urantia-library-replica.service
+
+# And anything as `ulib`, the user the service runs as, which owns what the
+# library writes (/Books/.data/db, avatars, feedback_attachments, staging,
+# geoip) and nothing else: so that the database can be read, migrated and
+# replaced by a copy (README.md here). No power is added by it: the deploying
+# user already owns the code that `ulib` runs. A rule with no pattern for
+# arguments on purpose, which sudo-rs, Ubuntu 26.04's sudo, does not take in
+# any case.
+tigran ALL=(ulib) NOPASSWD: ALL

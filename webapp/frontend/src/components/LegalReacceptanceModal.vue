@@ -8,14 +8,22 @@
 // Copy mirrors the registration form's acceptance block (RegisterView.vue),
 // reusing auth.acceptLegal-style i18n slots so the wording lines up visually.
 
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { acceptLegal } from '../api'
 
 const { t } = useI18n({ useScope: 'global' })
 
+// On a mirror of the library (`mirrorOf` is the main site's address) the terms
+// are accepted on the main site: an acceptance written here would be erased by
+// the mirror's next refresh. The dialog then offers the way there and a button
+// that asks again whether it has been done.
+const props = defineProps<{ mirrorOf?: string | null }>()
+const mainName = computed(() => (props.mirrorOf ?? '').replace(/^https?:\/\//, ''))
+
 const emit = defineEmits<{
   (e: 'accepted', user: import('../api').CurrentUser): void
+  (e: 'recheck'): void
   (e: 'signout'): void
 }>()
 
@@ -62,6 +70,14 @@ const onSignout = () => emit('signout')
         </i18n-t>
       </p>
 
+      <p v-if="props.mirrorOf" data-test="mirror-terms" class="text-sm text-gray-700 dark:text-gray-300 mb-5">
+        <i18n-t keypath="mirror.termsBody" tag="span">
+          <template #main>
+            <a :href="props.mirrorOf" target="_blank" rel="noopener" class="text-blue-600 dark:text-blue-400 hover:underline">{{ mainName }}</a>
+          </template>
+        </i18n-t>
+      </p>
+
       <p v-if="error" class="text-sm text-red-600 dark:text-red-400 mb-3">{{ error }}</p>
 
       <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
@@ -73,6 +89,15 @@ const onSignout = () => emit('signout')
           {{ t('auth.reacceptSignout') }}
         </button>
         <button
+          v-if="props.mirrorOf"
+          type="button"
+          @click="emit('recheck')"
+          class="px-4 py-2 rounded-md text-sm font-medium text-white bg-blue-600 hover:bg-blue-700"
+        >
+          {{ t('mirror.termsCheck') }}
+        </button>
+        <button
+          v-else
           type="button"
           @click="onAccept"
           :disabled="submitting"

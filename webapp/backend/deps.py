@@ -4,6 +4,7 @@ claim decoding, clearance helpers, and sliding-session refresh. Depends on
 state, config, models, database, security. Per the DAG it must NOT import paths;
 it may reference background only indirectly (it does not here)."""
 import os
+import hashlib
 import logging
 from datetime import datetime, timezone, timedelta
 import jwt
@@ -37,6 +38,23 @@ def _current_jti(access_token: str | None, *, verify_exp: bool = True) -> str | 
     _record_usage_event() to cluster a single login's events."""
     return _decode_claims(access_token, verify_exp=verify_exp).get("jti")
 
+def _session_holds(sess: dict, user: models.User) -> bool:
+    """A session ends with the password it was made under. Called with the
+    sessions' lock held. The session remembers a digest of the hash it first
+    saw (a session loaded at startup takes it at its first request); a
+    different one since means the password was changed, here or, on a mirror,
+    on the main library, whose `users` rows replica.py applies. A reset on this
+    host already ends the reader's sessions itself; this is what ends them on a
+    mirror, where no request brought the change."""
+    seen = hashlib.sha256((user.hashed_password or "").encode("utf-8")).hexdigest()[:24]
+    return sess.setdefault("pw", seen) == seen
+
+
+def _end_session(jti: str) -> None:
+    with _active_sessions_lock:
+        _active_sessions.pop(jti, None)
+
+
 async def get_current_user(access_token: str | None = Cookie(None), db: Session = Depends(get_db)):
     if not access_token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
@@ -51,10 +69,16 @@ async def get_current_user(access_token: str | None = Cookie(None), db: Session 
 
     user = db.query(models.User).filter(models.User.email == email).first()
     if user is None or not user.is_active:
+        # Gone from memory too, so that the session does not come back to life
+        # if the account is made active again.
+        _end_session(jti)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive")
     now = datetime.now(timezone.utc)
     with _active_sessions_lock:
         sess = _active_sessions.get(jti)
+        if sess is not None and not _session_holds(sess, user):
+            del _active_sessions[jti]
+            sess = None
         if sess is None:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session terminated")
         sess["last_seen_at"] = now
@@ -86,10 +110,14 @@ async def get_optional_user(
         return None
     user = db.query(models.User).filter(models.User.email == email).first()
     if user is None or not user.is_active:
+        _end_session(jti)
         return None
     now = datetime.now(timezone.utc)
     with _active_sessions_lock:
         sess = _active_sessions.get(jti)
+        if sess is not None and not _session_holds(sess, user):
+            del _active_sessions[jti]
+            sess = None
         if sess is None:
             return None
         sess["last_seen_at"] = now

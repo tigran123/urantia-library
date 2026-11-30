@@ -2,6 +2,8 @@
 import { ref } from 'vue'
 import api from '../api'
 import { useI18n } from 'vue-i18n'
+import { mirrorOf } from '../mirror'
+import MirrorOnly from '../components/MirrorOnly.vue'
 
 const { t, locale } = useI18n({ useScope: 'global' })
 const email = ref('')
@@ -43,7 +45,8 @@ const handleRegister = async () => {
 </script>
 
 <template>
-  <div class="max-w-md mx-auto mt-10 bg-white dark:bg-gray-800 p-8 border border-gray-200 dark:border-gray-700 rounded-lg shadow-sm">
+  <MirrorOnly v-if="mirrorOf" />
+  <div v-else class="max-w-md mx-auto mt-10 bg-white dark:bg-gray-800 p-8 border border-gray-200 dark:border-gray-700 rounded-lg shadow-sm">
     <h2 class="text-2xl font-bold mb-6 text-center text-gray-900 dark:text-white">{{ t('auth.registerTitle') }}</h2>
 
     <div v-if="errorMsg" class="mb-4 p-3 bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-800 rounded text-sm">

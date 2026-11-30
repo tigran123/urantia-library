@@ -246,6 +246,19 @@ const messages = {
       add_to: 'Add to playlist',
       new_from_here: 'New playlist…',
     },
+    // On a mirror of the library (the backend's MIRROR_OF): mirror.ts, App.vue.
+    mirror: {
+      notice: 'This is a mirror of the Urantia Library at {main}. You can sign in and read here; changes are made on the main site.',
+      refreshed: 'Refreshed {when}.',
+      refused: 'This cannot be changed on the mirror. Please make the change on the main site:',
+      loginNote: 'This is a mirror of {main}. Sign in with your account of the main library.',
+      accountTitle: 'On the main site',
+      accountBody: 'Accounts are created and passwords are set on the main site of the library. This mirror signs you in with the same account.',
+      accountGo: 'Continue at {main}',
+      backToSignIn: 'Back to sign in',
+      termsBody: 'On this mirror they cannot be accepted. Please accept them on the main site, {main}, and then choose Check again: the mirror follows within about twenty minutes.',
+      termsCheck: 'Check again',
+    },
     auth: {
       signInTitle: 'Sign In',
       emailLabel: 'Email',
@@ -1295,6 +1308,19 @@ const messages = {
       // add-to-playlist popover
       add_to: 'Добавить в плейлист',
       new_from_here: 'Новый плейлист…',
+    },
+    // На зеркале библиотеки (MIRROR_OF на сервере): mirror.ts, App.vue.
+    mirror: {
+      notice: 'Это зеркало Библиотеки Урантии, расположенной на {main}. Здесь можно войти и читать; изменения вносятся на основном сайте.',
+      refreshed: 'Обновлено {when}.',
+      refused: 'На зеркале это изменить нельзя. Внесите изменение на основном сайте:',
+      loginNote: 'Это зеркало сайта {main}. Войдите со своим аккаунтом основной библиотеки.',
+      accountTitle: 'На основном сайте',
+      accountBody: 'Аккаунты создаются, а пароли задаются на основном сайте библиотеки. На этом зеркале вы входите с тем же аккаунтом.',
+      accountGo: 'Перейти на {main}',
+      backToSignIn: 'Вернуться ко входу',
+      termsBody: 'На этом зеркале принять их нельзя. Примите их на основном сайте, {main}, а затем нажмите «Проверить ещё раз»: зеркало узнает об этом примерно через двадцать минут.',
+      termsCheck: 'Проверить ещё раз',
     },
     auth: {
       signInTitle: 'Вход',

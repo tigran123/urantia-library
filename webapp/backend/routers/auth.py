@@ -34,7 +34,7 @@ from security import (
 from config import (
     _AVATAR_MAX_BYTES, ONLINE_WINDOW, _now_iso,
     _AUDIO_EXTS, _VIDEO_EXTS, MIN_PASSWORD_LENGTH,
-    RESET_RL_MAX, RESET_RL_WINDOW_S,
+    RESET_RL_MAX, RESET_RL_WINDOW_S, mirror_of,
 )
 from deps import (
     get_current_user, get_optional_user, _maybe_refresh_session,
@@ -370,6 +370,15 @@ async def library_stats(
         response["total_users"] = int(total_users)
         response["online_users"] = int(online_users)
         response["online_sessions"] = int(online_sessions)
+
+    # The one thing the page is told about the host it is on: whether this is a
+    # mirror of the main library (MIRROR_OF), and when it was last refreshed.
+    main_site = mirror_of()
+    response["mirror_of"] = main_site or None
+    if main_site:
+        refreshed = db.query(models.AppMeta).filter(
+            models.AppMeta.key == "replica_last_ok").first()
+        response["mirror_refreshed_at"] = refreshed.value if refreshed else None
 
     return response
 

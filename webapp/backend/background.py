@@ -31,7 +31,8 @@ from state import (
     _active_sessions, _active_sessions_lock, _last_seen, _last_seen_lock,
     _STAGING, _STAGING_LOCK,
 )
-from config import _STAGING_TTL_S, _USAGE_KINDS_ALL, _now_iso, _LAST_SEEN_FLUSH_INTERVAL_SECONDS
+from config import (_STAGING_TTL_S, _USAGE_KINDS_ALL, _now_iso,
+                    _LAST_SEEN_FLUSH_INTERVAL_SECONDS, mirror_of)
 
 
 def _m():
@@ -105,7 +106,10 @@ def _maybe_send_legal_blast():
             {"new": LEGAL_VERSION},
         )
         won = result.rowcount > 0
-    if not won:
+    # A mirror records the version as told and tells nobody: its readers are
+    # the main library's, which sends the notice. Recorded all the same, so
+    # that the host mails no stale notice if it ever stops being a mirror.
+    if not won or mirror_of():
         return
     # Call through `main` so a test that stubs `main._send_legal_blast_emails`
     # (and/or `main.threading.Thread`) intercepts the blast — preserves the
