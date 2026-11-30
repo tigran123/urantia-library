@@ -149,7 +149,7 @@ python verify_integrity.py --skip-orphans   # per-book checks only
 ssh prod
 cd /Books/urantia-library
 git pull
-rm -rf webapp/frontend/dist                                # ONLY if the pull touched webapp/frontend/ (or APP_ROOT_PATH/VITE_API_URL changed) — forces start.sh to rebuild the SPA
+webapp/deploy/build.sh frontend                            # ONLY if the pull touched webapp/frontend/ (or APP_ROOT_PATH/VITE_API_URL changed) — rebuilds the SPA in place
 cd webapp/backend
 . .venv/bin/activate
 uv pip sync requirements.txt                               # ONLY if the pull touched requirements.txt — a new package is otherwise missing at startup
@@ -158,7 +158,7 @@ sudo systemctl restart urantia-library.service
 sudo systemctl status urantia-library.service              # confirm startup check passed
 ```
 
-The `dist` removal matters because `start.sh` builds the frontend only when `frontend/dist` is **missing** — a plain pull-migrate-restart keeps serving the stale build. Never run `npm run build` by hand instead: it bypasses `secrets.env`, so `APP_ROOT_PATH`/`VITE_API_URL` end up wrong in the output; let the service (whose unit loads the `EnvironmentFile`) do the build.
+The rebuild matters because `start.sh` builds the frontend only when `frontend/dist` is **missing** — a plain pull-migrate-restart keeps serving the stale build. `webapp/deploy/build.sh frontend` rebuilds it in place, with the two settings of `secrets.env` that are compiled into it, and leaves the site without its page for the seconds vite takes. Until 2026-11-30 this step was `rm -rf webapp/frontend/dist`, which left the build to the restart: the running service serves the page from that directory, so from the removal to the restart every page answers 404, and where the one who deploys cannot restart (on the VPS the restart is root's) that is as long as it takes to find someone who can, three minutes of the main library that day. Never run `npm run build` by hand: it bypasses `secrets.env`, so `APP_ROOT_PATH`/`VITE_API_URL` end up wrong in the output.
 
 If the unit fails to restart, the log shows the expected vs actual `schema_version` — either run the missing migration or roll back the pull.
 

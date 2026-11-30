@@ -130,10 +130,10 @@ What the job does not touch is the mirror's own: its sessions, its usage records
 
 ```
 cd /Books/urantia-library/webapp/backend
-sudo -u ulib .venv/bin/python replica.py plan --env-file /dev/stdin < ../secrets.env
+sudo -u ulib .venv/bin/python replica.py plan --env-file - < ../secrets.env
 ```
 
-(`ulib` cannot read `secrets.env`, and the database is `ulib`'s: hence the two halves.) Then, as root, once:
+(`ulib` cannot read `secrets.env`, and the database is `ulib`'s: hence the two halves. `-`, not `/dev/stdin`: that name would be opened again, as `ulib`, and refused.) Then, as root, once:
 
 ```
 cd /Books/urantia-library
