@@ -75,20 +75,29 @@ A group joined counts from the next login: where ssh keeps a connection open and
 
 ## Deploying to such a host
 
-As `CLAUDE.md` has it, Deploying to prod, with two differences: the service builds nothing, and the database is `ulib`'s.
+As `CLAUDE.md` has it, Deploying to prod, with three differences: the code comes from the workstation, the service builds nothing, and the database is `ulib`'s.
+
+van does not pull from GitHub: its key is not one GitHub knows (`Permission denied (publickey)`), and it is given none. The workstation pushes the commit into van's copy of `origin/master`, which is not the branch checked out there, and van moves to it only if that is a fast-forward:
+
+```
+git push van:/Books/urantia-library master:refs/remotes/origin/master    # on the workstation, from its clone
+```
+
+Then on van:
 
 ```
 cd /Books/urantia-library
-git pull
-webapp/deploy/build.sh frontend                            # ONLY if the pull touched webapp/frontend/ (or APP_ROOT_PATH/VITE_API_URL changed)
-webapp/deploy/build.sh venv                                # ONLY if the pull touched requirements.txt
+git merge --ff-only origin/master
+git log --oneline -1                                       # the commit pushed, before anything is built
+webapp/deploy/build.sh frontend                            # ONLY if the merge touched webapp/frontend/ (or APP_ROOT_PATH/VITE_API_URL changed)
+webapp/deploy/build.sh venv                                # ONLY if the merge touched requirements.txt
 cd webapp/backend
 sudo -u ulib .venv/bin/python migrate.py                   # snapshot + apply any pending migrations
 sudo systemctl restart urantia-library
 systemctl status urantia-library --no-pager
 ```
 
-A unit changed by the pull is installed again by its line of the root steps, then `sudo systemctl daemon-reload` and the restart.
+A unit changed by the merge is installed again by its line of the root steps, then `sudo systemctl daemon-reload` and the restart.
 
 The tools that read the database are run the same way: `sudo -u ulib .venv/bin/python verify_integrity.py`. Those that change the books' tree (`reimport_orphans.py --apply`) have nothing to do on a mirror, whose tree is the refresh job's.
 
