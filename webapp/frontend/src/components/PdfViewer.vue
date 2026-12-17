@@ -29,6 +29,7 @@ import AnnotationsSidebar from './AnnotationsSidebar.vue'
 import AnnotationVisibilityToggle from './AnnotationVisibilityToggle.vue'
 import { useAnnotations } from '../composables/useAnnotations'
 import { useScrollPan } from '../composables/useScrollPan'
+import { useReaderKeys } from '../composables/useReaderKeys'
 import { anchorFromSelection as pdfAnchorFromSelection, paintAnnotations as pdfPaintAnnotations, paintPendingHighlight as pdfPaintPendingHighlight } from '../lib/anchors/pdf'
 import { popoverPosition, type PopoverPosition } from '../lib/anchors/popoverPosition'
 import type { Annotation } from '../api'
@@ -696,49 +697,18 @@ const onTocNavigate = (page: number) => {
   if (immersive.value) tocOpen.value = false
 }
 
-// PgDn/PgUp scroll the viewport within the current page; only when already
-// at the bottom/top does the keypress flip to the next/prev page (which then
-// lands at the top/bottom of the new page via nextPage/prevPage).
-const onKeyDown = (e: KeyboardEvent) => {
-  if (!immersive.value) return
-  const target = e.target as HTMLElement | null
-  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
-  // Don't flip the page out from under an active text selection — Escape
-  // still passes through so the user can leave immersive mode.
-  if (e.key !== 'Escape' && (window.getSelection()?.toString().length ?? 0) > 0) return
-  if (e.key === 'Escape') {
-    e.preventDefault()
-    immersive.value = false
-  } else if (e.key === 'PageDown') {
-    e.preventDefault()
-    const c = container.value
-    if (c && c.scrollTop + c.clientHeight < c.scrollHeight - 1) {
-      c.scrollBy({ top: c.clientHeight - 40 })
-    } else {
-      nextPage()
-    }
-  } else if (e.key === 'PageUp') {
-    e.preventDefault()
-    const c = container.value
-    if (c && c.scrollTop > 0) {
-      c.scrollBy({ top: -(c.clientHeight - 40) })
-    } else {
-      prevPage()
-    }
-  } else if (e.key === 'Home') {
-    e.preventDefault()
-    if (container.value) container.value.scrollTop = 0
-  } else if (e.key === 'End') {
-    e.preventDefault()
-    if (container.value) container.value.scrollTop = container.value.scrollHeight
-  } else if (e.key === 'd') {
-    e.preventDefault()
-    toggleViewMode()
-  } else if (e.key === 'o') {
-    e.preventDefault()
-    toggleOddSide()
-  }
-}
+// Paging keys (PgUp/PgDn, arrows, Home/End, d, o, Escape): in Reading mode,
+// and in the normal view while this viewer is the one being read.
+useReaderKeys({
+  root: rootEl,
+  scroller: container,
+  immersive,
+  busy: loadingPage,
+  nextPage,
+  prevPage,
+  toggleViewMode,
+  toggleOddSide,
+})
 
 // Native CSS resize (and the content-tracking auto height) writes *inline*
 // width and height on the root, which would override the `h-dvh` class in the
@@ -835,7 +805,6 @@ const destroy = () => {
 }
 
 onMounted(async () => {
-  window.addEventListener('keydown', onKeyDown)
   await initPdf()
   if (container.value) {
     let lastW = container.value.clientWidth
@@ -863,7 +832,6 @@ watch(() => sourceLoadKey(props.source), async () => {
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKeyDown)
   destroy()
 })
 </script>

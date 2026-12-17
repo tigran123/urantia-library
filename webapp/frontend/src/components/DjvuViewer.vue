@@ -21,6 +21,7 @@ import {
 } from '@heroicons/vue/24/outline'
 import DjvuTocNode, { type DjvuOutlineNode } from './DjvuTocNode.vue'
 import { useScrollPan } from '../composables/useScrollPan'
+import { useReaderKeys } from '../composables/useReaderKeys'
 import { viewerUrls, viewerParams, sourceHashId, sourceLoadKey, type ViewerSource } from './viewerSource'
 
 const { t } = useI18n({ useScope: 'global' })
@@ -129,53 +130,7 @@ watch(immersive, (v) => {
   }
 })
 
-// PgDn/PgUp scroll the viewport within the current page; only when already
-// at the bottom/top does the keypress flip to the next/prev page (which then
-// lands at the top/bottom of the new page via nextPage/prevPage).
-const onKeyDown = (e: KeyboardEvent) => {
-  if (!immersive.value) return
-  const target = e.target as HTMLElement | null
-  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
-  if (e.key === 'Escape') {
-    e.preventDefault()
-    immersive.value = false
-  } else if (e.key === 'PageDown') {
-    e.preventDefault()
-    const c = container.value
-    if (c && c.scrollTop + c.clientHeight < c.scrollHeight - 1) {
-      c.scrollBy({ top: c.clientHeight - 40 })
-    } else {
-      nextPage()
-    }
-  } else if (e.key === 'PageUp') {
-    e.preventDefault()
-    const c = container.value
-    if (c && c.scrollTop > 0) {
-      c.scrollBy({ top: -(c.clientHeight - 40) })
-    } else {
-      prevPage()
-    }
-  } else if (e.key === 'Home') {
-    e.preventDefault()
-    if (container.value) container.value.scrollTop = 0
-  } else if (e.key === 'End') {
-    e.preventDefault()
-    if (container.value) container.value.scrollTop = container.value.scrollHeight
-  } else if (e.key === 'd') {
-    e.preventDefault()
-    toggleViewMode()
-  } else if (e.key === 'o') {
-    e.preventDefault()
-    toggleOddSide()
-  }
-}
-
-onMounted(() => {
-  window.addEventListener('keydown', onKeyDown)
-})
-
 onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKeyDown)
   resizeObs?.disconnect()
   resizeObs = null
   if (resizeTimer) clearTimeout(resizeTimer)
@@ -458,6 +413,19 @@ const toggleOddSide = () => {
   oddOnRight.value = !oddOnRight.value
   fetchPage(currentPage.value)
 }
+
+// Paging keys (PgUp/PgDn, arrows, Home/End, d, o, Escape): in Reading mode,
+// and in the normal view while this viewer is the one being read.
+useReaderKeys({
+  root: rootEl,
+  scroller: container,
+  immersive,
+  busy: loadingPage,
+  nextPage,
+  prevPage,
+  toggleViewMode,
+  toggleOddSide,
+})
 
 // Zoom/fit controls only resize the already-loaded page — no refetch.
 // Step the zoom by 5 percentage points, snapping to a 5 % grid so the user
